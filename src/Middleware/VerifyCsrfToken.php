@@ -13,9 +13,29 @@ use RuntimeException;
 
 /**
  * Middleware to verify CSRF tokens.
+ *
+ * Override the `$except` property in a subclass to skip CSRF
+ * verification for specific URI prefixes (e.g. stateless API routes).
+ *
+ * ```php
+ * class AppVerifyCsrfToken extends VerifyCsrfToken
+ * {
+ *     protected array $except = ['/v1/', '/api/'];
+ * }
+ * ```
  */
 class VerifyCsrfToken implements MiddlewareInterface
 {
+    /**
+     * URI prefixes that should bypass CSRF verification.
+     *
+     * Subclasses can override this to exclude routes that use
+     * stateless authentication (e.g. JWT-based API endpoints).
+     *
+     * @var string[]
+     */
+    protected array $except = [];
+
     /**
      * Create a new middleware instance.
      */
@@ -28,11 +48,27 @@ class VerifyCsrfToken implements MiddlewareInterface
      */
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
-        if ($this->isReading($request) || $this->tokensMatch($request)) {
+        if ($this->shouldSkip($request) || $this->isReading($request) || $this->tokensMatch($request)) {
             return $handler->handle($request);
         }
 
         throw new RuntimeException('CSRF token mismatch.');
+    }
+
+    /**
+     * Determine if the request URI matches any excluded prefix.
+     */
+    protected function shouldSkip(ServerRequestInterface $request): bool
+    {
+        $path = $request->getUri()->getPath();
+
+        foreach ($this->except as $prefix) {
+            if (str_starts_with($path, $prefix)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
