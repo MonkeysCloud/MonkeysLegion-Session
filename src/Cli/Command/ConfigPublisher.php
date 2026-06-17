@@ -34,47 +34,4 @@ class ConfigPublisher extends Command
 
         return self::FAILURE;
     }
-
-    protected function publish(string $source, string $destination): bool
-    {
-        if (!is_file($source)) {
-            $this->cliLine()
-                ->error('Source config file not found: ')
-                ->add($source, 'yellow')
-                ->printError();
-            return false;
-        }
-
-        $directory = dirname($destination);
-        if ($directory !== '.' && !is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {
-            $this->cliLine()
-                ->error('Could not create destination directory: ')
-                ->add($directory, 'yellow')
-                ->printError();
-            return false;
-        }
-
-        if (file_exists($destination)) {
-            $confirm = $this->confirm("File [{$destination}] already exists. Overwrite?", false);
-            if (!$confirm) {
-                $this->cliLine()->warning('Skipping publication.')->print();
-                return true;
-            }
-        }
-
-        if (!copy($source, $destination)) {
-            $this->cliLine()
-                ->error('Failed to publish config to: ')
-                ->add($destination, 'yellow')
-                ->printError();
-            return false;
-        }
-
-        $this->cliLine()
-            ->success('Published config to ')
-            ->add($destination, 'green', 'underline')
-            ->print();
-
-        return true;
-    }
 }
