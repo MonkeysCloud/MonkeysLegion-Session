@@ -56,8 +56,8 @@ class SessionMiddleware implements MiddlewareInterface
         $cookies = $request->getCookieParams();
         $id = $cookies[$this->manager->getName()] ?? null;
 
-        // 2. Set Context and Start
-        $this->manager->start($id ?? '');
+        // Start fresh for a missing or invalid cookie, even if the manager was reused.
+        $this->manager->start(is_string($id) && SessionManager::isValidId($id) ? $id : '');
 
         $this->populateMetadata($request);
 
@@ -108,17 +108,22 @@ class SessionMiddleware implements MiddlewareInterface
 
     private function populateMetadata(ServerRequestInterface $request): void
     {
-        $serverParams = $request->getServerParams();
-
-        $ip = $serverParams['REMOTE_ADDR'] ?? null;
-        if ($headerIp = $request->getHeaderLine('X-Forwarded-For')) {
-             $ip = trim(explode(',', $headerIp)[0]);
+        // Forwarding headers are interpreted only by upstream trusted-proxy middleware.
+        $ip = $request->getAttribute('client_ip');
+        if (!$this->isIpAddress($ip)) {
+            $ip = $request->getServerParams()['REMOTE_ADDR'] ?? null;
         }
 
         $ua = $request->hasHeader('User-Agent') ? $request->getHeaderLine('User-Agent') : null;
 
-        $this->manager->setIpAddress($ip);
+        $this->manager->setIpAddress($this->isIpAddress($ip) ? $ip : null);
         $this->manager->setUserAgent($ua);
+    }
+
+    /** @phpstan-assert-if-true string $value */
+    private function isIpAddress(mixed $value): bool
+    {
+        return is_string($value) && filter_var($value, FILTER_VALIDATE_IP) !== false;
     }
 
     private function addCookieToResponse(ResponseInterface $response, string $sessionId): ResponseInterface

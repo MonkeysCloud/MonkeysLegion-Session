@@ -6,6 +6,7 @@ namespace MonkeysLegion\Session\Tests\Middleware;
 
 use MonkeysLegion\Session\Middleware\SessionMiddleware;
 use MonkeysLegion\Session\SessionManager;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -14,8 +15,14 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 class SessionMiddlewareTest extends TestCase
 {
-    public function testProcessStartsAndSavesSession(): void
-    {
+    #[DataProvider('requestMetadata')]
+    public function testProcessStartsAndSavesSession(
+        array $cookies,
+        string $expectedCandidate,
+        mixed $clientIp,
+        array $serverParams,
+        ?string $expectedIp,
+    ): void {
         /** @var SessionManager&MockObject $manager */
         $manager = $this->createMock(SessionManager::class);
         /** @var ServerRequestInterface&MockObject $request */
@@ -32,25 +39,20 @@ class SessionMiddlewareTest extends TestCase
         $request->method('withAttribute')->willReturnSelf();
         $request->expects($this->once())
             ->method('getCookieParams')
-            ->willReturn(['ml_session' => 'sess_123']);
+            ->willReturn($cookies);
 
         // 2. Start Session
         $manager->expects($this->once())
             ->method('start')
-            ->with('sess_123');
+            ->with($expectedCandidate);
 
-        // 3. Populate Metadata (Request Params)
-        // Use atLeastOnce() to avoid any() deprecation and provide expectations
-        $request->expects($this->atLeastOnce())->method('getServerParams')->willReturn(['REMOTE_ADDR' => '127.0.0.1']);
+        // Reading any raw forwarding header would fail these expectations.
+        $request->expects($this->once())->method('getAttribute')->with('client_ip')->willReturn($clientIp);
+        $request->method('getServerParams')->willReturn($serverParams);
+        $request->expects($this->once())->method('getHeaderLine')->with('User-Agent')->willReturn('TestAgent');
+        $request->expects($this->once())->method('hasHeader')->with('User-Agent')->willReturn(true);
 
-        $request->expects($this->atLeastOnce())->method('getHeaderLine')->willReturnMap([
-            ['X-Forwarded-For', ''],
-            ['User-Agent', 'TestAgent']
-        ]);
-
-        $request->expects($this->atLeastOnce())->method('hasHeader')->with('User-Agent')->willReturn(true);
-
-        $manager->expects($this->once())->method('setIpAddress')->with('127.0.0.1');
+        $manager->expects($this->once())->method('setIpAddress')->with($expectedIp);
         $manager->expects($this->once())->method('setUserAgent')->with('TestAgent');
 
         // 4. Handle Request
@@ -64,13 +66,32 @@ class SessionMiddlewareTest extends TestCase
 
         // 6. Cookie Setting
         $manager->expects($this->atLeastOnce())->method('isStarted')->willReturn(true);
-        $manager->expects($this->atLeastOnce())->method('getId')->willReturn('sess_123');
+        $sessionId = str_repeat('a', 40);
+        $manager->expects($this->atLeastOnce())->method('getId')->willReturn($sessionId);
 
         $response->expects($this->once())
             ->method('withAddedHeader')
-            ->with('Set-Cookie', $this->stringContains('ml_session=sess_123'))
+            ->with('Set-Cookie', $this->stringStartsWith("ml_session={$sessionId};"))
             ->willReturn($response);
 
-        $middleware->process($request, $handler);
+        $this->assertSame($response, $middleware->process($request, $handler));
+    }
+
+    public static function requestMetadata(): iterable
+    {
+        $id = str_repeat('a', 40);
+        $peer = ['REMOTE_ADDR' => '192.0.2.10'];
+
+        yield 'valid cookie and resolved client IP' => [
+            ['ml_session' => $id], $id, '2001:db8::1', $peer, '2001:db8::1',
+        ];
+        yield 'missing cookie and direct peer' => [[], '', null, $peer, '192.0.2.10'];
+        yield 'overlong cookie and invalid attribute' => [
+            ['ml_session' => str_repeat('a', 10_000)], '', 'not-an-ip', $peer, '192.0.2.10',
+        ];
+        yield 'non-string cookie and no peer' => [['ml_session' => [$id]], '', null, [], null];
+        yield 'invalid cookie and invalid peer' => [
+            ['ml_session' => 'not-a-session-id'], '', [], ['REMOTE_ADDR' => []], null,
+        ];
     }
 }

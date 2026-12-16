@@ -29,8 +29,8 @@ class NativeSerializer implements DataHandlerInterface
         }
 
         /** @var mixed $result */
-        $result = @unserialize($data);
-        
+        $result = @unserialize($data, ['allowed_classes' => false]);
+
         return $result === false ? [] : $result;
     }
 }

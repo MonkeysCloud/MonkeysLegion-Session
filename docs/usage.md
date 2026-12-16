@@ -50,8 +50,10 @@ You must start the session before using it.
 $session->start();
 ```
 
+Session IDs must be exactly 40 lowercase hexadecimal characters. A missing, malformed, or unknown session cookie starts a fresh session with a server-generated ID.
+
 ### Storing & Retrieving Data
-Values stored here stick around until the session expires.
+Values stored here stick around until the session expires. With the default native serializer, store scalars and arrays rather than object instances: previously stored class instances are not restored as their original classes.
 
 ```php
 // Save data
@@ -95,7 +97,7 @@ echo $session->getFlash('message'); // Outputs: "Profile updated!"
 ## 5. Security & Metadata
 
 ### Metadata (Who is this?)
-We automatically track IP and User Agent to help prevent session hijacking.
+Session middleware records the User Agent and uses the `client_ip` request attribute when it contains a valid IP address. Otherwise it uses a valid `REMOTE_ADDR`, if available. Behind a proxy, run trusted-proxy middleware before session middleware to set `client_ip`; session middleware does not read forwarding headers directly.
 ```php
 $session->setUserId(42); // Link session to User #42
 $session->save(); // Persist changes
