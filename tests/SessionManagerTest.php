@@ -136,6 +136,21 @@ class SessionManagerTest extends TestCase
         $this->manager->save();
     }
 
+    public function testResetDiscardsUnsavedSessionAndReleasesLockOnce(): void
+    {
+        $this->driver->method('lock')->willReturn(true);
+        $this->driver->expects(self::never())->method('write');
+        $this->manager->start();
+        $this->manager->set('theme', 'dark');
+        $this->driver->expects(self::once())->method('unlock')->with($this->manager->getId())->willReturn(true);
+
+        $this->manager->reset();
+        $this->manager->reset();
+
+        self::assertSame('', $this->manager->getId());
+        self::assertFalse($this->manager->isStarted());
+    }
+
     public function testSave(): void
     {
         $this->driver->method('lock')->willReturn(true);

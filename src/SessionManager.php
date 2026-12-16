@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace MonkeysLegion\Session;
 
+use MonkeysLegion\Contracts\ResetInterface;
 use MonkeysLegion\Session\Contracts\DataHandlerInterface;
 use MonkeysLegion\Session\Contracts\SessionDriverInterface;
 use MonkeysLegion\Session\Contracts\SessionInterface;
 use MonkeysLegion\Session\Exceptions\SessionException;
 
-class SessionManager implements SessionInterface
+class SessionManager implements SessionInterface, ResetInterface
 {
     private ?string $sessionId = null;
     private ?SessionBag $bag = null;
@@ -172,7 +173,9 @@ class SessionManager implements SessionInterface
         $this->driver->write($this->sessionId, $payload, $metadata);
 
         // Unlock
-        $this->driver->unlock($this->sessionId);
+        if (!$this->driver->unlock($this->sessionId)) {
+            throw SessionException::driverFailed('unlock', 'Could not release the saved session lock');
+        }
 
         $this->sessionStarted = false;
         $this->bag = null;
@@ -180,6 +183,22 @@ class SessionManager implements SessionInterface
         $this->userAgent = null;
         $this->userId = null;
         return true;
+    }
+
+    /** Discard any unsaved request state and release an active lock. */
+    public function reset(): void
+    {
+        $lockedId = $this->sessionStarted ? $this->sessionId : null;
+        $this->sessionId = null;
+        $this->sessionStarted = false;
+        $this->bag = null;
+        $this->ipAddress = null;
+        $this->userAgent = null;
+        $this->userId = null;
+
+        if ($lockedId !== null && !$this->driver->unlock($lockedId)) {
+            throw SessionException::driverFailed('unlock', 'Could not release the request session lock');
+        }
     }
 
     public function regenerate(bool $destroy = false): bool
@@ -200,12 +219,13 @@ class SessionManager implements SessionInterface
             $this->driver->unlock($oldId);
         }
 
-        $this->sessionId = $newId;
-
-        // Acquire lock for new ID immediately
-        if (!$this->driver->lock($this->sessionId)) {
+        // The old lock is no longer ours. Do not publish a new ID until its lock is held.
+        $this->sessionId = null;
+        if (!$this->driver->lock($newId)) {
+            $this->reset();
             throw SessionException::driverFailed('lock', 'Could not acquire lock for regenerated session');
         }
+        $this->sessionId = $newId;
 
         return true;
     }
