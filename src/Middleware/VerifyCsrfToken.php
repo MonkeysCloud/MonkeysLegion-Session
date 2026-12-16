@@ -4,113 +4,38 @@ declare(strict_types=1);
 
 namespace MonkeysLegion\Session\Middleware;
 
+use MonkeysLegion\Http\Middleware\SessionCsrfMiddleware;
 use MonkeysLegion\Session\SessionManager;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
-use RuntimeException;
 
 /**
- * Middleware to verify CSRF tokens.
+ * Adapts the active SessionManager to the HTTP session CSRF middleware.
  *
- * Override the `$except` property in a subclass to skip CSRF
- * verification for specific URI prefixes (e.g. stateless API routes).
- *
- * ```php
- * class AppVerifyCsrfToken extends VerifyCsrfToken
- * {
- *     protected array $except = ['/v1/', '/api/'];
- * }
- * ```
+ * Subclasses can override `$except` for routes that do not use session
+ * authentication. Use exact paths or subtree prefixes ending in `/`.
  */
 class VerifyCsrfToken implements MiddlewareInterface
 {
-    /**
-     * URI prefixes that should bypass CSRF verification.
-     *
-     * Subclasses can override this to exclude routes that use
-     * stateless authentication (e.g. JWT-based API endpoints).
-     *
-     * @var string[]
-     */
+    /** @var list<string> Exact paths or subtree prefixes ending in `/`. */
     protected array $except = [];
 
-    /**
-     * Create a new middleware instance.
-     */
-    public function __construct(protected readonly SessionManager $manager)
-    {
+    /** @param ?string $origin Trusted application origin, e.g. https://app.example.com. */
+    public function __construct(
+        protected readonly SessionManager $manager,
+        private readonly ?string $origin = null,
+    ) {
     }
 
-    /**
-     * Process an incoming server request.
-     */
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
-        if ($this->shouldSkip($request) || $this->isReading($request) || $this->tokensMatch($request)) {
-            return $handler->handle($request);
-        }
-
-        throw new RuntimeException('CSRF token mismatch.');
-    }
-
-    /**
-     * Determine if the request URI matches any excluded prefix.
-     */
-    protected function shouldSkip(ServerRequestInterface $request): bool
-    {
-        $path = $request->getUri()->getPath();
-
-        foreach ($this->except as $prefix) {
-            if (str_starts_with($path, $prefix)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Determine if the HTTP request uses a read-only method.
-     */
-    protected function isReading(ServerRequestInterface $request): bool
-    {
-        return in_array($request->getMethod(), ['GET', 'HEAD', 'OPTIONS'], true);
-    }
-
-    /**
-     * Determine if the session and input CSRF tokens match.
-     */
-    protected function tokensMatch(ServerRequestInterface $request): bool
-    {
-        $token = $this->getTokenFromRequest($request);
-        $sessionToken = $this->manager->token();
-
-        return is_string($token) &&
-               $sessionToken !== '' &&
-               hash_equals($sessionToken, $token);
-    }
-
-    /**
-     * Get the CSRF token from the request.
-     */
-    protected function getTokenFromRequest(ServerRequestInterface $request): ?string
-    {
-        /** @var mixed $parsedBody */
-        $parsedBody = $request->getParsedBody();
-        
-        /** @var mixed $token */
-        $token = is_array($parsedBody) ? ($parsedBody['_csrf'] ?? null) : null;
-
-        if (!is_string($token)) {
-            $token = $request->getHeaderLine('X-CSRF-TOKEN');
-        }
-
-        if ($token === '') {
-            $token = $request->getHeaderLine('X-XSRF-TOKEN');
-        }
-
-        return is_string($token) && $token !== '' ? $token : null;
+        // Read the current exclusions so subclasses can configure them after construction.
+        return (new SessionCsrfMiddleware(
+            sessionToken: fn (): ?string => $this->manager->isStarted() ? $this->manager->token() : null,
+            origin: $this->origin,
+            except: $this->except,
+        ))->process($request, $handler);
     }
 }
