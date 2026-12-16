@@ -32,8 +32,8 @@ class SessionMiddlewareTest extends TestCase
         /** @var ResponseInterface&MockObject $response */
         $response = $this->createMock(ResponseInterface::class);
 
-        $middleware = new SessionMiddleware($manager);
         $manager->method('getName')->willReturn('ml_session');
+        $middleware = new SessionMiddleware($manager);
 
         // 1. Cookie Extraction
         $request->method('withAttribute')->willReturnSelf();
@@ -65,7 +65,6 @@ class SessionMiddlewareTest extends TestCase
         $manager->expects($this->once())->method('save');
 
         // 6. Cookie Setting
-        $manager->expects($this->atLeastOnce())->method('isStarted')->willReturn(true);
         $sessionId = str_repeat('a', 40);
         $manager->expects($this->atLeastOnce())->method('getId')->willReturn($sessionId);
 
@@ -75,6 +74,45 @@ class SessionMiddlewareTest extends TestCase
             ->willReturn($response);
 
         $this->assertSame($response, $middleware->process($request, $handler));
+    }
+
+    public function testSessionCookiePreservesOtherSetCookieHeaders(): void
+    {
+        $id = str_repeat('b', 40);
+        $manager = $this->createStub(SessionManager::class);
+        $manager->method('getName')->willReturn('__Host-ml_session');
+        $manager->method('getId')->willReturn($id);
+        $request = $this->createStub(ServerRequestInterface::class);
+        $request->method('withAttribute')->willReturnSelf();
+        $handler = $this->createStub(RequestHandlerInterface::class);
+        $handler->method('handle')->willReturn(\MonkeysLegion\Http\Message\Response::noContent()
+            ->withAddedHeader('Set-Cookie', 'preference=dark; Path=/'));
+
+        $response = new SessionMiddleware($manager, [
+            'cookie_lifetime' => 600,
+            'cookie_samesite' => 'strict',
+        ])->process($request, $handler);
+
+        self::assertSame([
+            'preference=dark; Path=/',
+            '__Host-ml_session=' . $id . '; Path=/; Max-Age=600; Secure; HttpOnly; SameSite=Strict',
+        ], $response->getHeader('Set-Cookie'));
+    }
+
+    public function testHostCookieRejectsDomainConfiguration(): void
+    {
+        $manager = $this->createStub(SessionManager::class);
+        $manager->method('getName')->willReturn('__Host-ml_session');
+        $this->expectException(\InvalidArgumentException::class);
+        new SessionMiddleware($manager, ['cookie_domain' => 'example.test']);
+    }
+
+    public function testSameSiteNoneRequiresSecure(): void
+    {
+        $manager = $this->createStub(SessionManager::class);
+        $manager->method('getName')->willReturn('ml_session');
+        $this->expectException(\InvalidArgumentException::class);
+        new SessionMiddleware($manager, ['cookie_secure' => false, 'cookie_samesite' => 'none']);
     }
 
     public static function requestMetadata(): iterable

@@ -162,6 +162,8 @@ $config = include 'config/session.php';
 $middleware = new SessionMiddleware($sessionManager, $config);
 ```
 
+Session middleware uses the HTTP package's validated cookie writer. Configure `cookie_samesite` as `Lax`, `Strict`, or `None` (case-insensitive); `None` requires `cookie_secure: true`. For an HTTPS-only host-scoped session, pass a name such as `__Host-ml_session` to `SessionManager`, keep `cookie_path` at `/`, and leave `cookie_domain` empty. Invalid cookie options fail during middleware construction.
+
 ### Recommended Order:
 1. `SessionMiddleware` (Starts the session)
 2. `VerifyCsrfToken` (Protects against CSRF)

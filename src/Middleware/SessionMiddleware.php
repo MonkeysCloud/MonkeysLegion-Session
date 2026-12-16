@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace MonkeysLegion\Session\Middleware;
 
+use MonkeysLegion\Http\Cookie\Cookie;
+use MonkeysLegion\Http\Cookie\CookieJar;
+use MonkeysLegion\Http\Cookie\SameSite;
 use MonkeysLegion\Session\SessionManager;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -12,7 +15,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 class SessionMiddleware implements MiddlewareInterface
 {
-    private array $config;
+    private readonly ?Cookie $cookieTemplate;
 
     /**
      * @var list<string> Path prefixes or regex patterns to skip session start
@@ -30,7 +33,7 @@ class SessionMiddleware implements MiddlewareInterface
         $this->except = $config['except'] ?? [];
         unset($config['enabled'], $config['except']);
 
-        $this->config = array_merge([
+        $cookieConfig = array_merge([
             'cookie_lifetime' => 7200, // 2 hours
             'cookie_path' => '/',
             'cookie_domain' => '',
@@ -38,6 +41,22 @@ class SessionMiddleware implements MiddlewareInterface
             'cookie_httponly' => true,
             'cookie_samesite' => 'Lax',
         ], $config);
+
+        $this->cookieTemplate = $this->enabled ? new Cookie(
+            name: $manager->getName(),
+            value: '',
+            path: $cookieConfig['cookie_path'],
+            domain: $cookieConfig['cookie_domain'] === '' ? null : $cookieConfig['cookie_domain'],
+            secure: $cookieConfig['cookie_secure'],
+            httpOnly: $cookieConfig['cookie_httponly'],
+            sameSite: match (strtolower($cookieConfig['cookie_samesite'])) {
+                'lax' => SameSite::Lax,
+                'strict' => SameSite::Strict,
+                'none' => SameSite::None,
+                default => throw new \InvalidArgumentException('Invalid session cookie SameSite setting.'),
+            },
+            maxAge: $cookieConfig['cookie_lifetime'],
+        ) : null;
     }
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
@@ -73,8 +92,9 @@ class SessionMiddleware implements MiddlewareInterface
         }
 
         // 6. Add Cookie to Response
-        if ($this->manager->isStarted() || $this->manager->getId() !== '') {
-            $response = $this->addCookieToResponse($response, $this->manager->getId());
+        $sessionId = $this->manager->getId();
+        if (SessionManager::isValidId($sessionId) && $this->cookieTemplate !== null) {
+            $response = $this->addCookieToResponse($response, $sessionId, $this->cookieTemplate);
         }
 
         return $response;
@@ -126,23 +146,21 @@ class SessionMiddleware implements MiddlewareInterface
         return is_string($value) && filter_var($value, FILTER_VALIDATE_IP) !== false;
     }
 
-    private function addCookieToResponse(ResponseInterface $response, string $sessionId): ResponseInterface
-    {
-        $cookieValue = sprintf(
-            '%s=%s; Path=%s; Max-Age=%d; %s%sSameSite=%s',
-            $this->manager->getName(),
-            $sessionId,
-            $this->config['cookie_path'],
-            $this->config['cookie_lifetime'],
-            $this->config['cookie_secure'] ? 'Secure; ' : '',
-            $this->config['cookie_httponly'] ? 'HttpOnly; ' : '',
-            $this->config['cookie_samesite']
+    private function addCookieToResponse(
+        ResponseInterface $response,
+        string $sessionId,
+        Cookie $template,
+    ): ResponseInterface {
+        $cookie = new Cookie(
+            name: $template->name,
+            value: $sessionId,
+            path: $template->path,
+            domain: $template->domain,
+            secure: $template->secure,
+            httpOnly: $template->httpOnly,
+            sameSite: $template->sameSite,
+            maxAge: $template->maxAge,
         );
-        
-        if (!empty($this->config['cookie_domain'])) {
-            $cookieValue .= '; Domain=' . $this->config['cookie_domain'];
-        }
-
-        return $response->withAddedHeader('Set-Cookie', $cookieValue);
+        return new CookieJar()->withCookie($cookie)->applyTo($response);
     }
 }
