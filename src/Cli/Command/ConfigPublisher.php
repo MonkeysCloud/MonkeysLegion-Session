@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace MonkeysLegion\Session\Cli\Command;
 
 use MonkeysLegion\Cli\Console\Command;
@@ -28,14 +30,14 @@ class ConfigPublisher extends Command
         $src = __DIR__ . "/../../../config/session.{$answers[$format]}";
         $dest = "config/session.{$answers[$format]}";
 
-        if ($this->publish($src, $dest)) {
+        if ($this->publishSessionConfig($src, $dest)) {
             return self::SUCCESS;
         }
 
         return self::FAILURE;
     }
 
-    protected function publish(string $source, string $destination): bool
+    private function publishSessionConfig(string $source, string $destination): bool
     {
         if (!is_file($source)) {
             $this->cliLine()

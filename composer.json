@@ -21,6 +21,7 @@
     }
   },
   "require-dev": {
+    "monkeyscloud/monkeyslegion-cli": "^2.1.1",
     "monkeyscloud/monkeyslegion-database": "^2.2",
     "monkeyscloud/monkeyslegion-mlc": "^3.3",
     "monkeyscloud/monkeyslegion-query": "^2.1",
