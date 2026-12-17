@@ -1,0 +1,145 @@
+parameters:
+	ignoreErrors:
+		-
+			message: '#^Method MonkeysLegion\\Session\\Bags\\AttributeBag\:\:arrayForget\(\) has parameter \$array with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Bags/AttributeBag.php
+
+		-
+			message: '#^Method MonkeysLegion\\Session\\Bags\\AttributeBag\:\:arrayGet\(\) has parameter \$array with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Bags/AttributeBag.php
+
+		-
+			message: '#^Method MonkeysLegion\\Session\\Bags\\AttributeBag\:\:arraySet\(\) has parameter \$array with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Bags/AttributeBag.php
+
+		-
+			message: '#^Property MonkeysLegion\\Session\\Bags\\FlashBag\:\:\$newKeys \(array\<string, string\>\) does not accept array\<int\<0, max\>\|string, string\>\.$#'
+			identifier: assign.propertyType
+			count: 1
+			path: src/Bags/FlashBag.php
+
+		-
+			message: '#^Property MonkeysLegion\\Session\\Bags\\FlashBag\:\:\$newKeys \(array\<string, string\>\) does not accept array\<int\|string, string\>\.$#'
+			identifier: assign.propertyType
+			count: 1
+			path: src/Bags/FlashBag.php
+
+		-
+			message: '#^Property MonkeysLegion\\Session\\Bags\\FlashBag\:\:\$oldKeys \(array\<string, string\>\) does not accept array\<int\|string, string\>\.$#'
+			identifier: assign.propertyType
+			count: 1
+			path: src/Bags/FlashBag.php
+
+		-
+			message: '#^Property MonkeysLegion\\Session\\Bags\\FlashBag\:\:\$oldKeys \(array\<string, string\>\) does not accept list\<string\>\.$#'
+			identifier: assign.propertyType
+			count: 3
+			path: src/Bags/FlashBag.php
+
+		-
+			message: '#^Cannot cast mixed to int\.$#'
+			identifier: cast.int
+			count: 3
+			path: src/Bags/MetadataBag.php
+
+		-
+			message: '#^Cannot cast mixed to int\.$#'
+			identifier: cast.int
+			count: 1
+			path: src/Drivers/RedisDriver.php
+
+		-
+			message: '#^PHPDoc tag @var with type mixed is not subtype of native type bool\|Redis\|string\.$#'
+			identifier: varTag.nativeType
+			count: 1
+			path: src/Drivers/RedisDriver.php
+
+		-
+			message: '#^PHPDoc tag @var with type mixed is not subtype of native type int\|Redis\|false\.$#'
+			identifier: varTag.nativeType
+			count: 1
+			path: src/Drivers/RedisDriver.php
+
+		-
+			message: '#^Parameter \#1 \$length of function random_bytes expects int\<1, max\>, int given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/EncryptedSerializer.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 8
+			path: src/Exceptions/SessionException.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 5
+			path: src/Exceptions/SessionLockException.php
+
+		-
+			message: '#^Method MonkeysLegion\\Session\\Middleware\\SessionMiddleware\:\:__construct\(\) has parameter \$config with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Middleware/SessionMiddleware.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between string and null will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 2
+			path: src/SessionBag.php
+
+		-
+			message: '#^Strict comparison using \=\=\= between string and null will always evaluate to false\.$#'
+			identifier: identical.alwaysFalse
+			count: 2
+			path: src/SessionBag.php
+
+		-
+			message: '#^Cannot cast mixed to string\.$#'
+			identifier: cast.string
+			count: 1
+			path: src/SessionManager.php
+
+		-
+			message: '#^Parameter \#1 \$id of method MonkeysLegion\\Session\\Contracts\\SessionDriverInterface\:\:destroy\(\) expects string, string\|null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/SessionManager.php
+
+		-
+			message: '#^Parameter \#1 \$id of method MonkeysLegion\\Session\\Contracts\\SessionDriverInterface\:\:unlock\(\) expects string, string\|null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/SessionManager.php
+
+		-
+			message: '#^Parameter \#1 \$keys of method MonkeysLegion\\Session\\SessionBag\:\:keep\(\) expects array\<int, string\>, array\<int\<0, max\>\|string, string\> given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/SessionManager.php
+
+		-
+			message: '#^Property MonkeysLegion\\Session\\SessionManager\:\:\$ipAddress \(string\|null\) does not accept mixed\.$#'
+			identifier: assign.propertyType
+			count: 1
+			path: src/SessionManager.php
+
+		-
+			message: '#^Property MonkeysLegion\\Session\\SessionManager\:\:\$userAgent \(string\|null\) does not accept mixed\.$#'
+			identifier: assign.propertyType
+			count: 1
+			path: src/SessionManager.php
+
+		-
+			message: '#^Property MonkeysLegion\\Session\\SessionManager\:\:\$userId \(int\|string\|null\) does not accept mixed\.$#'
+			identifier: assign.propertyType
+			count: 1
+			path: src/SessionManager.php
