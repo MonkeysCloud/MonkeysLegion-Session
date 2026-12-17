@@ -70,6 +70,10 @@ class DriverFactoryTest extends TestCase
 
     public function testMakeRedisDriver(): void
     {
+        if (!extension_loaded('redis')) {
+            self::markTestSkipped('Redis PHP extension is not installed.');
+        }
+
         $redis = $this->createStub(Redis::class);
         $driver = $this->factory->make('redis', [
             'redis' => $redis,
