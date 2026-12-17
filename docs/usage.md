@@ -50,8 +50,10 @@ You must start the session before using it.
 $session->start();
 ```
 
+Session IDs must be exactly 40 lowercase hexadecimal characters. A missing, malformed, or unknown session cookie starts a fresh session with a server-generated ID.
+
 ### Storing & Retrieving Data
-Values stored here stick around until the session expires.
+Values stored here stick around until the session expires. With the default native serializer, store scalars and arrays rather than object instances: previously stored class instances are not restored as their original classes.
 
 ```php
 // Save data
@@ -95,7 +97,7 @@ echo $session->getFlash('message'); // Outputs: "Profile updated!"
 ## 5. Security & Metadata
 
 ### Metadata (Who is this?)
-We automatically track IP and User Agent to help prevent session hijacking.
+Session middleware records the User Agent and uses the `client_ip` request attribute when it contains a valid IP address. Otherwise it uses a valid `REMOTE_ADDR`, if available. Behind a proxy, run trusted-proxy middleware before session middleware to set `client_ip`; session middleware does not read forwarding headers directly.
 ```php
 $session->setUserId(42); // Link session to User #42
 $session->save(); // Persist changes
@@ -130,22 +132,20 @@ $session->regenerateToken();
 ```
 
 ### Protection Middleware
-To protect your routes, add the `VerifyCsrfToken` middleware to your PSR-15 pipeline. It will automatically check POST, PUT, PATCH, and DELETE requests for a valid token.
+Add `VerifyCsrfToken` after `SessionMiddleware` in your PSR-15 pipeline. It delegates validation to the HTTP package's `SessionCsrfMiddleware` using the active session; the verifier does not start a session itself.
 
 ```php
 use MonkeysLegion\Session\Middleware\VerifyCsrfToken;
 
 // In your middleware stack (after SessionMiddleware)
-$csrfMiddleware = new VerifyCsrfToken($sessionManager);
+$csrfMiddleware = new VerifyCsrfToken($sessionManager, origin: 'https://app.example.com');
 ```
 
-The middleware protects your application by performing the following checks:
-1.  **Method Check:** It completely ignores read-only HTTP methods (`GET`, `HEAD`, `OPTIONS`).
-2.  **Token Extraction:** For state-changing methods (`POST`, `PUT`, `PATCH`, `DELETE`), it attempts to find the provided token in:
-    *   The `_csrf` field in the request body (e.g., standard HTML forms).
-    *   The `X-CSRF-TOKEN` HTTP header (common for standard AJAX requests).
-    *   The `X-XSRF-TOKEN` HTTP header (common for Axios/Angular setups).
-3.  **Verification:** It compares the provided token against the one stored securely in the user's `SessionManager` using a constant-time string comparison (`hash_equals`) to prevent timing attacks. If they do not match, a `RuntimeException` is thrown.
+`GET`, `HEAD`, and `OPTIONS` do not require a token. For all other methods, the first present token source is authoritative: `X-CSRF-TOKEN`, then `X-XSRF-TOKEN`, then the `_csrf` field in the parsed body. When an `Origin` header is present, it must match the configured application origin (scheme, host, and port if non-default, without a trailing slash). Supply a trusted configuration value, not a value derived from the request. Without a configured origin, requests that require validation and send `Origin` are rejected. Requests marked cross-site by `Sec-Fetch-Site` are also rejected.
+
+Validation failures return a `419 application/problem+json` response instead of throwing. Non-exempt responses carry `Cache-Control: private, no-store`.
+
+Subclasses can still override the protected `$except` array. Entries without a trailing slash match an exact path (for example, `/webhook`); entries ending in `/` match a subtree (for example, `/api/`). Validation and request token extraction are now owned by HTTP. The old protected helpers (`shouldSkip()`, `isReading()`, `tokensMatch()`, and `getTokenFromRequest()`) are no longer called. If you overrode them, migrate to the HTTP middleware's configuration or register your own middleware.
 
 ---
 
@@ -159,6 +159,8 @@ use MonkeysLegion\Session\Middleware\SessionMiddleware;
 $config = include 'config/session.php';
 $middleware = new SessionMiddleware($sessionManager, $config);
 ```
+
+Session middleware uses the HTTP package's validated cookie writer. Configure `cookie_samesite` as `Lax`, `Strict`, or `None` (case-insensitive); `None` requires `cookie_secure: true`. For an HTTPS-only host-scoped session, pass a name such as `__Host-ml_session` to `SessionManager`, keep `cookie_path` at `/`, and leave `cookie_domain` empty. Invalid cookie options fail during middleware construction.
 
 ### Recommended Order:
 1. `SessionMiddleware` (Starts the session)

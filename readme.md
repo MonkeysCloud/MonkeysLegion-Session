@@ -110,8 +110,10 @@ For CSRF protection on state-changing requests, add the `VerifyCsrfToken` middle
 ```php
 use MonkeysLegion\Session\Middleware\VerifyCsrfToken;
 
-$pipeline->add(VerifyCsrfToken::class);
+$pipeline->add(new VerifyCsrfToken($sessionManager, origin: 'https://app.example.com'));
 ```
+
+Use your application's configured origin.
 
 ### 3. Use in Controllers
 
@@ -410,20 +412,16 @@ The session middleware auto-generates a CSRF token (`_token`) when a session sta
 
 ### VerifyCsrfToken Middleware
 
-The middleware checks tokens on all non-read methods (`POST`, `PUT`, `PATCH`, `DELETE`):
-
-- `_csrf` field in the parsed body
-- `X-CSRF-TOKEN` header
-- `X-XSRF-TOKEN` header (fallback)
-
-Read methods (`GET`, `HEAD`, `OPTIONS`) pass through automatically.
+`VerifyCsrfToken` delegates to the HTTP package's session CSRF middleware. `GET`, `HEAD`, and `OPTIONS` do not require a token. For other methods, provide a token in `X-CSRF-TOKEN`, `X-XSRF-TOKEN`, or the parsed body field `_csrf`, in that order of precedence. Validation failures return `419`.
 
 ```php
 use MonkeysLegion\Session\Middleware\VerifyCsrfToken;
 
-// Register after SessionMiddleware
-$pipeline->add(VerifyCsrfToken::class);
+// Register after SessionMiddleware; use the application's trusted origin.
+$pipeline->add(new VerifyCsrfToken($sessionManager, origin: 'https://app.example.com'));
 ```
+
+See the [usage guide](docs/usage.md#7-csrf-protection) for origin checks and subclass exclusions.
 
 ---
 

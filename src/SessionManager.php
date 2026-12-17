@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace MonkeysLegion\Session;
 
+use MonkeysLegion\Contracts\ResetInterface;
 use MonkeysLegion\Session\Contracts\DataHandlerInterface;
 use MonkeysLegion\Session\Contracts\SessionDriverInterface;
 use MonkeysLegion\Session\Contracts\SessionInterface;
 use MonkeysLegion\Session\Exceptions\SessionException;
 
-class SessionManager implements SessionInterface
+class SessionManager implements SessionInterface, ResetInterface
 {
     private ?string $sessionId = null;
     private ?SessionBag $bag = null;
@@ -41,7 +42,7 @@ class SessionManager implements SessionInterface
             if ($this->sessionStarted) {
                 throw SessionException::alreadyStarted();
             }
-            $this->sessionId = $value;
+            $this->sessionId = self::isValidId($value) ? $value : null;
         }
     }
 
@@ -49,30 +50,48 @@ class SessionManager implements SessionInterface
         get => $this->sessionStarted;
     }
 
+    public static function isValidId(string $id): bool
+    {
+        return strlen($id) === 40 && preg_match('/\A[a-f0-9]{40}\z/', $id) === 1;
+    }
+
+    /**
+     * Resume a stored session, or create a new one. Pass an empty string to ignore
+     * any previously assigned ID (for example, for a request without a cookie).
+     */
     public function start(?string $id = null): bool
     {
         if ($this->sessionStarted) {
             return true;
         }
 
-        if ($id !== null && $id !== '') {
-            $this->sessionId = $id;
+        $candidate = $id ?? $this->sessionId;
+        $this->sessionId = null;
+        $data = null;
+
+        if ($candidate !== null && self::isValidId($candidate)) {
+            $this->acquireLock($candidate);
+            try {
+                $data = $this->driver->read($candidate);
+            } finally {
+                if ($data === null) {
+                    $this->driver->unlock($candidate);
+                }
+            }
         }
 
-        if (!$this->sessionId) {
-            $this->sessionId = $this->generateId();
+        if ($data === null) {
+            do {
+                $sessionId = $this->generateId();
+            } while ($sessionId === $candidate);
+            $this->acquireLock($sessionId);
+        } else {
+            $sessionId = $candidate;
         }
 
-        // 1. Lock
-        if (!$this->driver->lock($this->sessionId)) {
-            throw SessionException::driverFailed('lock', 'Could not acquire session lock');
-        }
-
-        // 2. Read and initialize
+        // Only publish an ID once it is locked and the bag is ready.
         try {
-            $data = $this->driver->read($this->sessionId);
-
-            if ($data) {
+            if ($data !== null) {
                 // Existing session
                 try {
                     /** @var string $payloadRaw */
@@ -101,19 +120,25 @@ class SessionManager implements SessionInterface
                 $flash = [];
             }
 
-            // 3. Initialize Bag
-            $this->bag = new SessionBag($payload, $flash);
-            $this->sessionStarted = true; // Set early to avoid recursion in has()
-
-            // 4. Ensure CSRF Token exists
-            if (!$this->has('_token')) {
-                $this->regenerateToken();
+            $bag = new SessionBag($payload, $flash);
+            if (!$bag->has('_token')) {
+                $bag->put('_token', bin2hex(random_bytes(40)));
             }
-
-            return true;
         } catch (\Throwable $e) {
-            $this->driver->unlock($this->sessionId);
+            $this->driver->unlock($sessionId);
             throw $e;
+        }
+
+        $this->bag = $bag;
+        $this->sessionId = $sessionId;
+        $this->sessionStarted = true;
+        return true;
+    }
+
+    private function acquireLock(string $id): void
+    {
+        if (!$this->driver->lock($id)) {
+            throw SessionException::driverFailed('lock', 'Could not acquire session lock');
         }
     }
 
@@ -148,10 +173,32 @@ class SessionManager implements SessionInterface
         $this->driver->write($this->sessionId, $payload, $metadata);
 
         // Unlock
-        $this->driver->unlock($this->sessionId);
+        if (!$this->driver->unlock($this->sessionId)) {
+            throw SessionException::driverFailed('unlock', 'Could not release the saved session lock');
+        }
 
         $this->sessionStarted = false;
+        $this->bag = null;
+        $this->ipAddress = null;
+        $this->userAgent = null;
+        $this->userId = null;
         return true;
+    }
+
+    /** Discard any unsaved request state and release an active lock. */
+    public function reset(): void
+    {
+        $lockedId = $this->sessionStarted ? $this->sessionId : null;
+        $this->sessionId = null;
+        $this->sessionStarted = false;
+        $this->bag = null;
+        $this->ipAddress = null;
+        $this->userAgent = null;
+        $this->userId = null;
+
+        if ($lockedId !== null && !$this->driver->unlock($lockedId)) {
+            throw SessionException::driverFailed('unlock', 'Could not release the request session lock');
+        }
     }
 
     public function regenerate(bool $destroy = false): bool
@@ -172,12 +219,13 @@ class SessionManager implements SessionInterface
             $this->driver->unlock($oldId);
         }
 
-        $this->sessionId = $newId;
-
-        // Acquire lock for new ID immediately
-        if (!$this->driver->lock($this->sessionId)) {
+        // The old lock is no longer ours. Do not publish a new ID until its lock is held.
+        $this->sessionId = null;
+        if (!$this->driver->lock($newId)) {
+            $this->reset();
             throw SessionException::driverFailed('lock', 'Could not acquire lock for regenerated session');
         }
+        $this->sessionId = $newId;
 
         return true;
     }
