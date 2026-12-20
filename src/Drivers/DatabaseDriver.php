@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MonkeysLegion\Session\Drivers;
 
+use MonkeysLegion\Database\Contracts\ConnectionInterface;
 use MonkeysLegion\Database\Contracts\ConnectionManagerInterface;
 use MonkeysLegion\Database\Types\DatabaseDriver as DriverType;
 use MonkeysLegion\Query\Query\QueryBuilder;
@@ -18,6 +19,8 @@ class DatabaseDriver implements SessionDriverInterface
     private string $table;
 
     private const string LOCK_KEY = 'ml_session_';
+    private const int INITIAL_LOCK_WAIT_MICROSECONDS = 10_000;
+    private const int MAX_LOCK_WAIT_MICROSECONDS = 100_000;
 
     /**
      * @param ConnectionManagerInterface $connectionManager
@@ -134,23 +137,30 @@ class DatabaseDriver implements SessionDriverInterface
      */
     public function gc(int $maxLifetime): int|false
     {
-        $threshold = time() - $maxLifetime;
-
-        $count = (int)$this->queryBuilder
-            ->table($this->table)
-            ->where('last_activity', '<', $threshold)
-            ->count();
-
+        // read() expires sessions by their absolute expiration timestamp, while
+        // callers still supply a relative maxLifetime. Honour both so rows the
+        // driver considers dead are removed and the documented GC contract holds.
+        $count = $this->expiredSessionQuery($maxLifetime)->count();
         if ($count === 0) {
             return 0;
         }
 
-        $deleted = $this->queryBuilder
-            ->table($this->table)
-            ->where('last_activity', '<', $threshold)
-            ->delete();
+        $deleted = $this->expiredSessionQuery($maxLifetime)->delete();
 
         return $deleted > 0 ? $count : false;
+    }
+
+    private function expiredSessionQuery(int $maxLifetime): QueryBuilder
+    {
+        $threshold = time() - $maxLifetime;
+        $now = time();
+
+        return (new QueryBuilder($this->connectionManager))
+            ->table($this->table)
+            ->whereGroup(static function (QueryBuilder $query) use ($threshold, $now): void {
+                $query->where('expiration', '<', $now)
+                    ->orWhere('last_activity', '<', $threshold);
+            });
     }
 
     /**
@@ -162,15 +172,20 @@ class DatabaseDriver implements SessionDriverInterface
         $conn = $this->connectionManager->connection();
         $driver = $conn->getDriver();
 
+        // GET_LOCK blocks natively and already honours the timeout. PostgreSQL's
+        // pg_try_advisory_lock is non-blocking, so it needs a retry loop like the
+        // file and Redis drivers to provide the same bounded wait.
+        if ($driver === DriverType::PostgreSQL) {
+            return $this->acquirePostgresAdvisoryLock($conn, $lockName, $timeout);
+        }
+
         $sql = match ($driver) {
             DriverType::MySQL => 'SELECT GET_LOCK(:name, :timeout)',
-            DriverType::PostgreSQL => 'SELECT pg_try_advisory_lock(hashtext(:name))',
             default => 'SELECT 1 as lock_status',
         };
 
         $params = match ($driver) {
             DriverType::MySQL => [':name' => $lockName, ':timeout' => $timeout],
-            DriverType::PostgreSQL => [':name' => $lockName],
             default => [],
         };
 
@@ -178,6 +193,40 @@ class DatabaseDriver implements SessionDriverInterface
         $result = $conn->query($sql, $params)->fetchColumn();
 
         return (bool)$result;
+    }
+
+    /**
+     * Retry pg_try_advisory_lock until it succeeds or the timeout elapses.
+     *
+     * Advisory locks are bound to the connection, and this uses the same default
+     * connection as unlock() so the two calls always target the same lock.
+     */
+    private function acquirePostgresAdvisoryLock(
+        ConnectionInterface $conn,
+        string $lockName,
+        int $timeout,
+    ): bool {
+        $deadline = microtime(true) + $timeout;
+        $waitMicroseconds = self::INITIAL_LOCK_WAIT_MICROSECONDS;
+
+        do {
+            /** @var mixed $result */
+            $result = $conn->query(
+                'SELECT pg_try_advisory_lock(hashtext(:name))',
+                [':name' => $lockName],
+            )->fetchColumn();
+
+            if ((bool)$result) {
+                return true;
+            }
+
+            if (microtime(true) >= $deadline) {
+                return false;
+            }
+
+            usleep($waitMicroseconds);
+            $waitMicroseconds = min($waitMicroseconds * 2, self::MAX_LOCK_WAIT_MICROSECONDS);
+        } while (true);
     }
 
     /**

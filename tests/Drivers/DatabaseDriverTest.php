@@ -172,6 +172,32 @@ class DatabaseDriverTest extends TestCase
     }
 
     #[Test]
+    public function garbage_collection_removes_sessions_expired_by_absolute_timestamp(): void
+    {
+        $now = time();
+
+        // read() treats this session as expired even though its last_activity is fresh.
+        $this->qb->table($this->table)->insert([
+            'session_id' => 'expired_by_ttl',
+            'payload' => '',
+            'created_at' => $now - 60,
+            'last_activity' => $now,
+            'expiration' => $now - 1,
+        ]);
+        $this->qb->table($this->table)->insert([
+            'session_id' => 'still_active',
+            'payload' => '',
+            'created_at' => $now,
+            'last_activity' => $now,
+            'expiration' => $now + 3600,
+        ]);
+
+        $this->assertSame(1, $this->driver->gc(7200));
+        $this->assertSame(0, (new QueryBuilder($this->manager))->table($this->table)->where('session_id', '=', 'expired_by_ttl')->count());
+        $this->assertSame(1, (new QueryBuilder($this->manager))->table($this->table)->where('session_id', '=', 'still_active')->count());
+    }
+
+    #[Test]
     public function it_can_lock_and_unlock(): void
     {
         $this->assertTrue($this->driver->lock('sess_id'));
