@@ -16,7 +16,9 @@ jobs:
           --health-interval 5s
           --health-retries 10
     env:
-      ML_AUTH_TEST_REDIS_PORT: '6379'
+      # Testing depends on Auth, which requires Session ^2.1.
+      COMPOSER_ROOT_VERSION: '2.1.x-dev'
+      ML_SESSION_TEST_REDIS_PORT: '6379'
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2

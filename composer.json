@@ -25,6 +25,7 @@
     "monkeyscloud/monkeyslegion-database": "^2.2",
     "monkeyscloud/monkeyslegion-mlc": "^3.3",
     "monkeyscloud/monkeyslegion-query": "^2.1",
+    "monkeyscloud/monkeyslegion-testing": "^1.1",
     "phpstan/phpstan": "^2.1",
     "phpunit/phpunit": "^11.5 || ^12.0 || ^13.1"
   }
